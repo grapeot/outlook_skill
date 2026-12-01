@@ -2,6 +2,13 @@
 
 ## Changelog
 
+### 2026-12-01
+
+- Fixed `calendar list` silently dropping events: switched to `GET /me/calendarView` with absolute UTC bounds (local IANA zone, `TZ` env overrides `/etc/localtime`, raises when unresolvable), which expands recurring series into occurrence instances. Previously the bare `start/dateTime` string filter compared event own-timezone wall clocks against a literal, so UTC-stored events on the requested local day vanished, and `/events` never expanded series instances beyond the master's original start. Trigger: 2026-12-01-incident, the daily briefing reported "no events" while a 19:00 PT event stored at UTC 2026-12-02T03:00 was sitting in the default calendar.
+- CLI defaults for `calendar list` now derive "today" from the same local-zone resolver instead of `datetime.now(UTC)` (after 16:00 PT the UTC default rolled to the next day).
+- Preserved `--skip-recurring` semantics on the expanded view by lazily resolving each instance's `seriesMasterId` to its series master's recurrence pattern (only when skip filtering is active; `none` sends no extra requests). Master lookups are percent-encoded event ids and fail-open (unresolved patterns keep the instance). Added `Prefer: outlook.timezone=<local zone>` so `start`/`end` stay local wall clock, dropped cancelled occurrences, follow `@odata.nextLink` with a row cap plus `truncated` flag, and added additive output fields `window_utc`, `window_timezone`, `truncated`, `series_master_id`, `recurrence_type` on instances.
+- Documented the instance-id semantics in `skills/skill_outlook.md`: a `calendar list` row id is an occurrence id — editing/deleting it changes only that occurrence; series-wide edits must use `series_master_id`.
+
 ### 2026-11-01
 
 - Documented the bare-address contract (`person@example.com`) for mail recipient flags and calendar `--to`/`--optional-attendee`, along with diagnostic readback checks for persisted `emailAddress.address` and `isDraft=false`. This is documentation of current behavior, not a recipient parsing or validation change.
@@ -106,6 +113,9 @@
 - A third round of `low_value` rules added 3,863 more, bringing combined `spam + low_value` coverage to 11,267 / 38,290, approximately 29.43%.
 
 ## Lessons Learned
+
+- **Event wall-clock filters need absolute instants and endpoint expansion semantics checked together.** A `start/dateTime` string filter looks timezone-correct but compares the event's own-timezone wall clock against a literal (UTC-stored PT-day events leak out), and `/events` hides series occurrences entirely (only masters match). Both defects passed the "returns my meetings" sanity check because the author's sample events happened to be stored in a matching timezone. If a query language accepts wall-clock fragments, either pin the timezone explicitly per Graph docs or switch to the view endpoint with absolute bounds and verify with an event stored in a *different* timezone than the machine.
+- **Instance endpoints silently change id semantics.** Switching a list endpoint from masters+singletons to expanded instances means returned ids change meaning (occurrence vs master): downstream `update`/`delete` against an instance id silently scopes to one occurrence, not the series. Output contracts that carry ids must document which kind of id and expose the pointer between them (`seriesMasterId`) in the same row.
 
 - **Display-name angle-bracket strings can persist a name-only draft recipient.** Because `_recipient(address)` emits `{"emailAddress": {"address": address}}` unparsed, Microsoft Graph accepted a draft given `"Example Person <person@example.com>"` but persisted only the recipient name with no `emailAddress.address`. Outlook UI later reported a generic send failure (the exact UI error code/cause was not captured; the malformed recipient was verified on readback and corrected manually). Do not treat draft creation or echoed CLI recipient JSON as readback proof; when diagnosing, inspect persisted `toRecipients`/`ccRecipients`/`bccRecipients` directly, and confirm `isDraft=false` plus the intended recipient `emailAddress.address` rather than relying on `sentDateTime` or diagnostic test sends.
 
