@@ -5,7 +5,6 @@ import json
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,6 +16,7 @@ from .calendar import (
     delete_calendar_event,
     get_calendar_event,
     list_calendar_events,
+    local_date_plus,
     update_calendar_event,
 )
 from .config import doctor_info, load_settings
@@ -378,8 +378,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 emit_output(payload, args.format)
                 return 0
             if args.calendar_command == "list":
-                start = args.start or datetime.now(UTC).strftime("%Y-%m-%d")
-                end = args.end or (datetime.now(UTC) + timedelta(days=60)).strftime("%Y-%m-%d")
+                # Default "today" must be the machine's LOCAL date, not UTC:
+                # after 16:00 PT, UTC already rolled over to the next day.
+                # Use the same resolver as the list window (TZ env overrides
+                # /etc/localtime).
+                start = args.start or local_date_plus(0)
+                end = args.end or local_date_plus(60)
                 payload = list_calendar_events(
                     settings,
                     start_date=start,

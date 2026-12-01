@@ -104,7 +104,7 @@ Creates a calendar event via `POST /me/calendar/events`. Requires `Calendars.Rea
 
 ### `calendar list`
 
-Reads upcoming events from the default calendar via `GET /me/calendar/events`. Default: today to today+60 days. `--skip-recurring daily,weekly` (default) filters out daily and weekly recurring events; `all` filters all recurring; `none` shows everything.
+Reads events from the default calendar via `GET /me/calendarView` (expands recurring series into individual occurrence instances) with an absolute UTC window derived from the machine's local IANA zone. Default: today to today+60 days. `--skip-recurring daily,weekly` (default) filters out daily and weekly recurring events by resolving each instance's series-master pattern; `all` filters all recurring; `none` shows everything (and skips all series-master lookups). Cancelled occurrences are dropped from results. The window resolves the local zone in libc order (`TZ` env first, then `/etc/localtime`) and raises instead of silently falling back to UTC. Output includes `window_utc`/`window_timezone`/`truncated`; `start`/`end` are local wall-clock instants because the request sends `Prefer: outlook.timezone=<local zone>`.
 
 ### `calendar get`
 
@@ -116,7 +116,7 @@ Changes fields on one default-calendar event via `PATCH /me/calendar/events/{id}
 
 **Timezone handling.** Same rule as `calendar invite`: `--start`/`--end` are wall-clock times in `--timezone`, which defaults to **UTC** and does not inherit the event's existing timezone. `calendar get` often returns Windows zone names (e.g. `Pacific Standard Time`); never pass a `get` wall-clock time back without an explicit `--timezone`, or a US-Pacific meeting will be rewritten 7-8 hours off. Cross-check the echoed `start_utc`/`end_utc` before trusting the result.
 
-**Recurring events.** `calendar update` does not reject recurring events, and `calendar list` returns series-master ids for recurring series. Editing one changes the whole series, not a single occurrence. Check the event via `calendar get` before updating if you are not sure it is a one-off.
+**Recurring events.** `calendar update` does not reject recurring events. `calendar list` returns one row per expanded occurrence: an instance id carries `series_master_id` pointing at the series master, and editing/deleting an **instance id changes only that single occurrence**. To change a whole series, resolve the series master (e.g. `calendar list` output's `series_master_id`, then `calendar get --event-id <series_master_id>`) and pass that id to `calendar update`/`calendar delete`. Check the event via `calendar get` before updating if you are not sure it is a one-off.
 
 **Graph may email attendees.** Changing the time or subject of an event that has attendees makes Graph send an updated invitation and reset their response status to `notResponded`; other field changes may or may not notify. Do not reflexively send a separate "I moved the meeting" email. This is a property of the event object, not of this CLI; verify in the event's Sent Items when the notification actually matters.
 
